@@ -58,6 +58,10 @@ nav a:hover,nav a[aria-current]{text-decoration:underline;text-decoration-thickn
 main{padding:4px 0 110px;max-width:860px}
 #home,#writing{max-width:600px}
 main p{margin:0 0 1.2em;text-wrap:pretty}
+/* while one page scrolls into the next */
+main{position:relative}
+.sliding #site{min-height:100vh;overflow:clip}
+.sliding section{will-change:transform}
 /* highlighted words in the bio, each with a sketched speech bubble */
 #home{isolation:isolate}                      /* keeps the paint under every word, the bubbles over them */
 #home p{line-height:1.7}
@@ -90,7 +94,9 @@ footer a:hover svg{transform:scale(1.15)}
   nav{position:static;margin-bottom:32px}
   nav a{padding:9px 0}
   main{padding-bottom:36px}
-  footer{position:static}
+  footer{position:static;transition:opacity .3s}
+  .sliding main{clip-path:inset(0 -100vw -300vh)}      /* pages pass under the menu, not over it */
+  .sliding footer{opacity:0;transition:none}
 }
 @media(prefers-reduced-motion:reduce){footer svg{transition:none}.on .say{animation:none}}
 </style>
@@ -489,6 +495,16 @@ const watch = new ResizeObserver(() => { if (pile.clientWidth !== fitted) fit();
 watch.observe(pile);
 document.fonts?.addEventListener?.('loadingdone', fit);
 
+/* Paint the shelf ahead of time, out of sight, so the first scroll to it is smooth. */
+const early = () => {
+  const page = document.getElementById('shelf');
+  if (!page.hidden || document.documentElement.classList.contains('sliding')) return;
+  Object.assign(page.style, { position: 'absolute', visibility: 'hidden', width: page.parentNode.clientWidth + 'px' });
+  page.hidden = false; fit(); page.hidden = true;
+  page.removeAttribute('style');
+};
+(document.fonts?.ready ?? Promise.resolve()).then(() => setTimeout(early, 300));
+
 /* ---------- Bio highlights and speech bubbles ----------
    The colours take turns, one per highlighted term. */
 const BRIGHTS = ['#ffcf4d', '#ff9f8a', '#7fdccf', '#ffa3cf'];
@@ -799,7 +815,7 @@ const sprout = () => {                                         // each click pla
   if (!growing) { growing = true; requestAnimationFrame(grow); }
 };
 document.getElementById('volunteering').addEventListener('click', sprout);
-const clear = () => garden.remove();
+const clear = () => { if (garden.isConnected) garden.animate({ opacity: [1, 0] }, 300).onfinish = () => garden.remove(); };
 addEventListener('hashchange', clear);
 let wide = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; clear(); } });
@@ -811,11 +827,36 @@ const site = document.getElementById('site');
 const sections = [...document.querySelectorAll('main section')];
 const links = [...document.querySelectorAll('nav a')];
 
+/* Pages are stacked like the menu: going down it scrolls the next page up from
+   below, going up it scrolls the previous page down from above. */
+const SCROLL = 750;                  // ms
+let settle = null;
+const slide = (from, to, at) => {
+  const main = to.parentNode, down = sections.indexOf(to) > sections.indexOf(from), base = main.getBoundingClientRect().top;
+  from.hidden = false; from.inert = true;
+  Object.assign(from.style, { position: 'absolute', top: at.top - base + 'px', width: at.width + 'px' });
+  root.classList.add('sliding');
+  const far = (down ? 1 : -1) * Math.max(innerHeight, down ? at.bottom : base + to.offsetHeight);
+  const how = { duration: SCROLL, easing: 'cubic-bezier(.65,0,.2,1)', fill: 'both' };
+  const moves = [from.animate({ transform: ['none', `translateY(${-far}px)`] }, how), to.animate({ transform: [`translateY(${far}px)`, 'none'] }, how)];
+  settle = () => {
+    settle = null;
+    from.hidden = true; from.inert = false; from.removeAttribute('style');
+    root.classList.remove('sliding');
+    moves.forEach(m => m.cancel());
+  };
+  const mine = settle;
+  moves[1].onfinish = () => { if (settle === mine) settle(); };
+};
+
 const show = moved => {
+  settle?.();
+  const was = sections.find(s => !s.hidden), at = was.getBoundingClientRect();
   const id = (sections.find(s => '#' + s.id === location.hash) || sections[0]).id;
   sections.forEach(s => s.hidden = s.id !== id);
   links.forEach(a => a.hash === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (moved) { scrollTo(0, 0); document.getElementById(id).focus({ preventScroll: true }); }
+  if (moved && was.id !== id && !matchMedia('(prefers-reduced-motion:reduce)').matches) slide(was, document.getElementById(id), at);
 };
 show();
 
@@ -970,8 +1011,9 @@ if (root.classList.contains('covered')) {
 }
 
 addEventListener('hashchange', () => {
-  if (root.classList.contains('covered') && !opening) { site.inert = false; finish(); }
-  show(true);
+  const covered = root.classList.contains('covered');
+  if (covered && !opening) { site.inert = false; finish(); }
+  show(!covered);
 });
 }
 </script>
