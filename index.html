@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Grace H.</title>
-<meta name="claude:search" content="A personal website that opens on a full screen of deep Klein blue with a small white serif greeting. Moving the cursor paints small white streaks, and a click opens a white page in blue serif text with Home, Writing and Shelf. Bright watercolor highlights in the bio open sketched speech bubbles on hover, and clicking certain words sends a painted cyclist across the screen or grows a small tree in the corner. The shelf holds one tall ink and watercolor pile of books and DVDs, with paper slips marking the years and string bookmarks whose notes open on click, that wiggle when clicked. Also known as a portfolio or personal homepage.">
+<meta name="claude:search" content="A personal website that opens on a full screen of deep Klein blue with a small white serif greeting. Moving the cursor brushes on soft white strands like combed grass, and a click opens a white page in blue serif text with Home, Writing and Shelf. Bright watercolor highlights in the bio open sketched speech bubbles on hover, and clicking certain words sends a painted cyclist across the screen or grows a small tree in the corner. The shelf holds one tall ink and watercolor pile of books and DVDs, with paper slips marking the years and string bookmarks whose notes open on click, that wiggle when clicked. Also known as a portfolio or personal homepage.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Grace's personal site: about, writing and shelf.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cpath fill='%2300278c' d='M0 0h1v1H0z'/%3E%3C/svg%3E">
@@ -31,19 +31,21 @@ if (!/^#(home|writing|shelf)$/.test(location.hash)) document.documentElement.cla
 
 <style>
 #cover{display:none;position:fixed;inset:0;z-index:10;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
-.covered #cover{display:grid;place-items:center}
-#cover canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--blue)}
-#cover h1{position:relative;margin:0;padding:0 20px;font-size:inherit;font-weight:inherit;text-align:center;transition:opacity .25s}
+.covered #cover{display:grid;place-items:center;background:var(--blue)}
+#cover canvas{position:absolute;inset:0;width:100%;height:100%;background:var(--blue);filter:blur(.5px)}
+#cover .hello{position:relative;text-align:center;text-shadow:0 0 5px var(--blue),0 0 5px var(--blue),0 0 9px var(--blue),0 0 14px var(--blue);transition:opacity .25s}   /* the glow only shows once paint passes behind */
+#cover h1{margin:0;font-size:inherit;font-weight:inherit}
+#cover p{position:absolute;top:100%;left:50%;margin:4px 0 0;font-size:13px;white-space:nowrap;transform:translateX(-50%)}
 #cover button{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:none;color:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #cover button:focus-visible{outline-offset:-14px}
-#cover.opening{pointer-events:none}
+.covered #cover.opening{pointer-events:none;background:none}
 #cover.opening canvas{background:none}
-#cover.opening h1{opacity:0}
+#cover.opening .hello{opacity:0}
 #cover.fade{opacity:0;transition:opacity .4s}
 </style>
 <div id="cover">
   <canvas aria-hidden="true"></canvas>
-  <h1>Hi, I'm Grace</h1>
+  <div class="hello"><h1>Hi, I'm Grace</h1><p>click to enter</p></div>
   <button type="button" aria-label="Open the site"></button>
 </div>
 
@@ -819,7 +821,7 @@ show();
 
 /* ---------- Cover ---------- */
 const PAINT_AFTER = 2500;            // ms before the cursor starts to paint
-const HOLD = 3500, FADE = 2500;      // ms a streak stays, then soaks back into the blue
+const HOLD = 3500, FADE = 2500;      // ms the paint stays, then soaks back into the blue
 const BLUE = '#00278c';
 
 const cover = document.getElementById('cover');
@@ -830,7 +832,7 @@ const theme = document.querySelector('meta[name=theme-color]');
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const rand = (a, b) => a + Math.random() * (b - a);
 
-let W = 0, H = 0, streaks = [], live = null, wait = 0, tip = null, lastMove = 0;
+let W = 0, H = 0, strands = [], tip = null, lastMove = 0;
 let ready = false, running = false, opening = null;
 
 const size = () => {
@@ -842,55 +844,48 @@ const size = () => {
   kick();
 };
 
-/* One streak is a short run of the brush: many bristles, each with its own
-   place, thickness and point at which it runs out of paint. */
-const newStreak = () => {
-  const half = rand(5, 11), n = Math.round(half * 2.2);
-  return {
-    pts: [], len: 0, max: rand(90, 230), t: 0, half,
-    bristles: Array.from({ length: n }, (_, i) => {
-      const o = n > 1 ? i / (n - 1) * 2 - 1 : 0, rim = Math.abs(o);
-      return { o: o + rand(-.08, .08), w: rand(.7, 2.6) * (1.15 - rim * .55), a: rand(.65, 1),
-               from: rand(0, .03 + rim * .1), to: rand(.55, 1.05) - rim * .12, gap: rand(.3, .9), gapLen: rand(0, .07) };
-    })
-  };
-};
+/* The paint goes down as fine, overlapping strands that all lean with one
+   slow current, like brushed grass, so every pass joins up with the last. */
+const current = (x, y) => -1.2 + .34 * Math.sin(x * .012 + y * .007) + .24 * Math.sin(y * .019 - x * .008 + 1.3);
+const TONES = [                                                // painted in this order
+  { c: '#fff', a: .5, w: 10, len: [40, 62], n: 2.4 },           // a soft body that joins it all together
+  { c: '#fff', a: .4, w: 3.4, len: [34, 56], n: 2.4 },
+  { c: BLUE, a: .26, w: 1.2, len: [28, 46], n: 1.6 },         // slivers of blue between the strands
+  { c: '#fff', a: .72, w: 1.5, len: [28, 50], n: 2.2 }
+];
+const REACH = 20, MOST = 8000;
+
+const lay = (x, y, now) => TONES.forEach((tone, i) => {
+  for (let n = tone.n + Math.random(); n >= 1; n--) {
+    const off = REACH * Math.sqrt(Math.random()) * rand(.55, 1), a = rand(0, 6.283), sx = x + Math.cos(a) * off, sy = y + Math.sin(a) * off;
+    const dir = current(sx, sy) + rand(-.07, .07), len = rand(...tone.len), dx = Math.cos(dir) * len, dy = Math.sin(dir) * len;
+    const cx = sx - dx * .5, cy = sy - dy * .5, bow = rand(-.09, .09), w = tone.w * rand(.6, 1.15);
+    strands.push({ i, t: now + rand(-500, 60), x: cx, y: cy, dx, dy, mx: dx * .5 - dy * bow, my: dy * .5 + dx * bow, nx: -dy / len * w, ny: dx / len * w });
+  }
+});
 
 const paintTo = (x, y, now) => {
-  if (!tip || now - lastMove > 220) { tip = { x, y }; live = null; wait = 0; }
+  if (!tip || now - lastMove > 220) tip = { x, y };
   lastMove = now;
   const px = tip.x, py = tip.y;
-  tip.x += (x - tip.x) * .6; tip.y += (y - tip.y) * .6;     // smooths the hand
-  const d = Math.hypot(tip.x - px, tip.y - py);
-  if (wait > 0) { wait -= d; return; }                       // brush lifted
-  if (!live) { live = newStreak(); live.pts.push({ x: px, y: py, l: 0 }); streaks.push(live); if (streaks.length > 70) streaks.shift(); }
-  const last = live.pts[live.pts.length - 1], step = Math.hypot(tip.x - last.x, tip.y - last.y);
-  if (step < 2.5) return;
-  live.len += step; live.t = now;
-  live.pts.push({ x: tip.x, y: tip.y, l: live.len });
-  if (live.len >= live.max) { live = null; wait = rand(18, 60); }
+  tip.x += (x - tip.x) * .6; tip.y += (y - tip.y) * .6;       // smooths the hand
+  const d = Math.hypot(tip.x - px, tip.y - py), steps = Math.ceil(d / 5);
+  for (let i = 1; i <= steps; i++) if (Math.random() < d / steps / 5) lay(px + (tip.x - px) * i / steps, py + (tip.y - py) * i / steps, now);
+  if (strands.length > MOST) strands.splice(0, strands.length - MOST);
 };
 
-const drawStreak = (s, now) => {
-  const p = s.pts;
-  if (p.length < 2) return;
-  const soak = 1 - Math.max(0, now - s.t - HOLD) / FADE;
-  const at = p.map((q, i) => {
-    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], m = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const f = q.l / s.max, r = s.half * Math.min(1, .55 + f * 5) * (1 - f * .3);
-    return { x: q.x, y: q.y, nx: -(b.y - a.y) / m * r, ny: (b.x - a.x) / m * r, f };
-  });
-  for (const b of s.bristles) {
-    ctx.globalAlpha = b.a * soak; ctx.lineWidth = b.w;
-    ctx.beginPath();
-    let down = false;
-    for (const q of at) {
-      const wet = q.f >= b.from && q.f <= b.to && !(q.f > b.gap && q.f < b.gap + b.gapLen);
-      if (wet) ctx[down ? 'lineTo' : 'moveTo'](q.x + q.nx * b.o, q.y + q.ny * b.o);
-      down = wet;
-    }
-    ctx.stroke();
+/* Strands of one tone and one stage of fading share a single fill, which keeps this quick. */
+const LEVELS = 8;
+const drawStrands = now => {
+  const sets = TONES.map(() => Array.from({ length: LEVELS + 1 }, () => null));
+  for (const s of strands) {
+    const age = now - s.t, k = Math.round(LEVELS * (1 - Math.max(0, age - HOLD) / FADE));
+    if (k <= 0) continue;
+    const g = Math.max(.4, Math.min(1, age / 220 + .5)), p = sets[s.i][Math.min(k, LEVELS)] ||= new Path2D();   // each one combs out as it lands
+    const ex = s.x + s.dx * g, ey = s.y + s.dy * g, mx = s.x + s.mx * g, my = s.y + s.my * g;
+    p.moveTo(s.x, s.y); p.quadraticCurveTo(mx + s.nx, my + s.ny, ex, ey); p.quadraticCurveTo(mx - s.nx, my - s.ny, s.x, s.y);
   }
+  sets.forEach((set, i) => set.forEach((p, k) => { if (p) { ctx.fillStyle = TONES[i].c; ctx.globalAlpha = TONES[i].a * k / LEVELS; ctx.fill(p); } }));
 };
 
 /* The click: a burst of white paint spreads from the cursor and uncovers the page. */
@@ -918,12 +913,12 @@ const drawOpening = now => {
 };
 
 const frame = now => {
-  streaks = streaks.filter(s => s === live || now - s.t < HOLD + FADE);
+  strands = strands.filter(s => now - s.t < HOLD + FADE);
   ctx.globalAlpha = 1; ctx.fillStyle = BLUE; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#fff';
-  streaks.forEach(s => drawStreak(s, now));
+  drawStrands(now);
   if (opening && drawOpening(now)) { running = false; return finish(); }
-  if (streaks.length || opening) requestAnimationFrame(frame); else running = false;
+  if (strands.length || opening) requestAnimationFrame(frame); else running = false;
 };
 function kick() { if (!running) { running = true; requestAnimationFrame(frame); } }
 
